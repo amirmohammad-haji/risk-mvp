@@ -1,0 +1,13 @@
+{
+    "private": true,
+    "name": "risk-mvp",
+    "version": "0.1.0",
+    "workspaces": [
+        "client",
+        "server",
+        "shared"
+    ],
+    "scripts": {
+        "install": "echo \"Install dependencies in workspaces\""
+    }
+}
