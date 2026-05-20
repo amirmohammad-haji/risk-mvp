@@ -43,8 +43,8 @@ const distributeInitialTerritories = (state: GameState): Record<string, Territor
 };
 
 export const createGame = (playerName: string, maxPlayers: number): GameState => {
-    const gameId = `gm_${uuid()}`;
-    const playerId = `pl_${uuid()}`;
+    const gameId = `gm_${uuid().substring(0, 8)}`;
+    const playerId = `pl_${uuid().substring(0, 8)}`;
     const creator: Player = {
         id: playerId,
         name: playerName,
@@ -98,8 +98,7 @@ export const addPlayer = (state: GameState, playerName: string): ActionResult =>
     }
 
     const newPlayer: Player = {
-        id: `pl_${uuid()}`,
-        name: playerName,
+        id: `pl_${uuid().substring(0, 8)}`, name: playerName,
         color: nextColor,
         isAlive: true,
     };

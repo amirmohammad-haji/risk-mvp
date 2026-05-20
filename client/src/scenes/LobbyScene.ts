@@ -192,8 +192,10 @@ export class LobbyScene extends Phaser.Scene {
         store.lastVersion = data.gameState.version;
 
         this.setStatus(`Game created! ID: ${data.gameId}`, '#44ff88');
-        this.removeUI();
-        this.scene.start('GameScene');
+        this.time.delayedCall(3000, () => {
+          this.removeUI();
+          this.scene.start('GameScene');
+        });
       } catch (err) {
         this.setStatus('Could not connect to server.', '#ff6b6b');
         createBtn.disabled = false;
