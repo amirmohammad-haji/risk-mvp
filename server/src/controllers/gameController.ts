@@ -1,111 +1,91 @@
 import { Request, Response } from 'express';
-import { GameState, Player, AttackOrder, FortifyOrder } from '@risk/shared';
-import { createGame as createNewGame, createGameState, addPlayer, startGame, applyAttackOrder, applyFortifyOrder } from '../engine/GameEngine';
-import { getGameState, saveGameState, getAllGameStates } from '../store/gameStore';
+import { GameAction } from '@risk/shared';
+import { createGame, addPlayer, applyAction } from '../engine/GameEngine';
+import { gameStore } from '../store/gameStore';
+import { territories } from '../engine/mapData';
 
-export const listGames = (_req: Request, res: Response) => {
-    const games = getAllGameStates();
-    res.json(games);
-};
-
-export const initializeGame = (req: Request, res: Response) => {
+export const handleCreateGame = (req: Request, res: Response): void => {
     const { playerName, maxPlayers } = req.body;
 
-    if (!playerName || typeof playerName !== 'string') {
-        return res.status(400).json({ error: 'playerName is required.' });
+    if (!playerName || !maxPlayers) {
+        res.status(400).json({ error: 'playerName and maxPlayers are required.' });
+        return;
     }
 
-    if (!maxPlayers || typeof maxPlayers !== 'number' || maxPlayers < 2 || maxPlayers > 4) {
-        return res.status(400).json({ error: 'maxPlayers must be between 2 and 4.' });
+    if (maxPlayers < 2 || maxPlayers > 4) {
+        res.status(400).json({ error: 'maxPlayers must be between 2 and 4.' });
+        return;
     }
 
-    const gameState = createNewGame(playerName, maxPlayers);
-    saveGameState(gameState);
+    const gameState = createGame(playerName, maxPlayers);
+    const playerId = gameState.players[0].id;
 
-    res.status(201).json(gameState);
+    gameStore.set(gameState.id, gameState);
+
+    res.status(201).json({ gameId: gameState.id, playerId, gameState });
 };
 
-export const getGame = (req: Request, res: Response) => {
-    const game = getGameState(req.params.id);
+export const handleGetGame = (req: Request, res: Response): void => {
+    const { gameId } = req.params;
+    const game = gameStore.get(gameId);
+
     if (!game) {
-        return res.status(404).json({ error: 'Game not found.' });
+        res.status(404).json({ error: 'Game not found.' });
+        return;
     }
+
     res.json(game);
 };
 
-export const joinGame = (req: Request, res: Response) => {
+export const handleJoinGame = (req: Request, res: Response): void => {
+    const { gameId } = req.params;
     const { playerName } = req.body;
-    const gameId = req.params.id;
 
-    if (!playerName || typeof playerName !== 'string') {
-        return res.status(400).json({ error: 'playerName is required.' });
+    if (!playerName) {
+        res.status(400).json({ error: 'playerName is required.' });
+        return;
     }
 
-    const game = getGameState(gameId);
+    const game = gameStore.get(gameId);
     if (!game) {
-        return res.status(404).json({ error: 'Game not found.' });
+        res.status(404).json({ error: 'Game not found.' });
+        return;
     }
 
     const result = addPlayer(game, playerName);
-    if (!result.success) {
-        return res.status(400).json({ error: result.error });
+    if (!result.success || !result.newState) {
+        res.status(400).json({ error: result.error });
+        return;
     }
 
-    if (result.newState) {
-        saveGameState(result.newState);
-        res.json(result.newState);
-    }
+    gameStore.set(gameId, result.newState);
+
+    const newPlayer = result.newState.players[result.newState.players.length - 1];
+
+    res.json({ playerId: newPlayer.id, gameState: result.newState });
 };
 
-export const startGameHandler = (req: Request, res: Response) => {
-    const gameId = req.params.id;
+export const handleSubmitAction = (req: Request, res: Response): void => {
+    const { gameId } = req.params;
+    const action: GameAction = req.body;
 
-    const game = getGameState(gameId);
+    const game = gameStore.get(gameId);
     if (!game) {
-        return res.status(404).json({ error: 'Game not found.' });
+        res.status(404).json({ error: 'Game not found.' });
+        return;
     }
 
-    const result = startGame(game);
-    if (!result.success) {
-        return res.status(400).json({ error: result.error });
+    const result = applyAction(game, action);
+    if (!result.success || !result.newState) {
+        res.status(400).json({ error: result.error });
+        return;
     }
 
-    if (result.newState) {
-        saveGameState(result.newState);
-        res.json(result.newState);
-    }
+    gameStore.set(gameId, result.newState);
+
+    res.json(result.newState);
 };
 
-export const attackTerritory = (req: Request, res: Response) => {
-    const order: AttackOrder = req.body;
-    const game = getGameState(req.params.id);
-
-    if (!game) {
-        return res.status(404).json({ error: 'Game not found.' });
-    }
-
-    try {
-        const nextState = applyAttackOrder(game, order);
-        saveGameState(nextState);
-        return res.json(nextState);
-    } catch (error: unknown) {
-        return res.status(400).json({ error: (error as Error).message });
-    }
-};
-
-export const fortifyTerritory = (req: Request, res: Response) => {
-    const order: FortifyOrder = req.body;
-    const game = getGameState(req.params.id);
-
-    if (!game) {
-        return res.status(404).json({ error: 'Game not found.' });
-    }
-
-    try {
-        const nextState = applyFortifyOrder(game, order);
-        saveGameState(nextState);
-        return res.json(nextState);
-    } catch (error: unknown) {
-        return res.status(400).json({ error: (error as Error).message });
-    }
+export const handleGetMap = (req: Request, res: Response): void => {
+    res.json(territories);
 };

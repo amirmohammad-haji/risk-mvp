@@ -2,16 +2,25 @@ import { GameState } from '@risk/shared';
 
 const store = new Map<string, GameState>();
 
-export const createGameId = () => `game-${Math.random().toString(36).slice(2, 10)}`;
+export const gameStore = {
+    get: (id: string): GameState | undefined => store.get(id),
 
-export const saveGameState = (gameState: GameState) => {
-    store.set(gameState.id, gameState);
+    set: (id: string, state: GameState): void => {
+        store.set(id, state);
+    },
+
+    delete: (id: string): void => {
+        store.delete(id);
+    },
 };
 
-export const getGameState = (gameId: string): GameState | undefined => {
-    return store.get(gameId);
-};
+const TWO_HOURS = 2 * 60 * 60 * 1000;
 
-export const getAllGameStates = (): GameState[] => {
-    return Array.from(store.values());
-};
+setInterval(() => {
+    const now = Date.now();
+    store.forEach((state, id) => {
+        if (now - state.createdAt > TWO_HOURS) {
+            store.delete(id);
+        }
+    });
+}, 60 * 60 * 1000);
