@@ -2,24 +2,24 @@ import Phaser from 'phaser';
 import type { GameState, TerritoryDef } from '@risk/shared';
 import { apiClient } from '../api/client';
 import { store } from '../store/gameStore';
-import { TerritorySprite } from '../objects/TerritorySprite';
+import { IranMap, PLAYER_COLORS_CSS } from '../objects/IranMap';
 import { HUD } from '../ui/HUD';
 
 export class GameScene extends Phaser.Scene {
-    private sprites: Map<string, TerritorySprite> = new Map();
+    private iranMap: IranMap | null = null;
     private endTurnButton: HTMLButtonElement | null = null;
     private hud!: HUD;
     private pollingInterval: ReturnType<typeof setInterval> | null = null;
     private selectedTerritoryId: string | null = null;
     private actionOverlay: HTMLDivElement | null = null;
     private isSubmitting = false;
+    private gameIdWidget: Phaser.GameObjects.DOMElement | null = null;
 
     constructor() {
         super({ key: 'GameScene' });
     }
 
     async create() {
-        this.sprites.clear();
         this.selectedTerritoryId = null;
         this.isSubmitting = false;
 
@@ -33,13 +33,9 @@ export class GameScene extends Phaser.Scene {
             }
         }
 
-        this.drawConnections();
 
-        for (const def of store.mapDefs) {
-            const sprite = new TerritorySprite(this, def);
-            sprite.on('territory-clicked', (id: string) => this.onTerritoryClicked(id));
-            this.sprites.set(def.id, sprite);
-        }
+        this.iranMap = new IranMap(this, store.mapDefs, (id: string) => this.onTerritoryClicked(id));
+
 
         this.hud = new HUD(this);
 
@@ -72,45 +68,67 @@ export class GameScene extends Phaser.Scene {
         endTurnBtn.addEventListener('click', () => this.endTurn());
         document.body.appendChild(endTurnBtn);
         this.endTurnButton = endTurnBtn;
+        this.createGameIdWidget();
     }
 
-    private drawConnections() {
-        const graphics = this.add.graphics();
-        graphics.lineStyle(1, 0x333355, 0.8);
+    private createGameIdWidget(): void {
+        const gameId = store.gameId ?? '';
 
-        const drawn = new Set<string>();
+        const html = `
+    <div id="gid-widget" style="
+        background: rgba(22,33,62,0.92);
+        border: 1px solid #4a9eff;
+        border-radius: 10px;
+        padding: 8px 12px;
+        min-width: 160px;
+        box-shadow: 0 2px 12px rgba(74,158,255,0.25);
+        font-family: Arial, sans-serif;
+        user-select: none;
+    ">
+        <div style="font-size:9px;color:#4a9eff;letter-spacing:1px;margin-bottom:3px;">GAME ID</div>
+        <div style="display:flex;align-items:center;gap:8px;">
+            <span id="gid-text" style="font-family:monospace;font-size:13px;font-weight:bold;color:#fff;flex:1;">${gameId}</span>
+            <button id="gid-copy" style="
+                background:none;border:1px solid #4a9eff;border-radius:5px;
+                color:#4a9eff;font-size:10px;padding:2px 7px;cursor:pointer;
+                white-space:nowrap;
+            ">📋 COPY</button>
+        </div>
+    </div>`;
 
-        for (const def of store.mapDefs) {
-            for (const adjId of def.adjacent) {
-                const key = [def.id, adjId].sort().join('-');
-                if (drawn.has(key)) continue;
-                drawn.add(key);
+        this.gameIdWidget = this.add.dom(
+            this.scale.width - 102, 700
+        ).createFromHTML(html);
 
-                const adjDef = store.mapDefs.find(d => d.id === adjId);
-                if (!adjDef) continue;
-
-                graphics.beginPath();
-                graphics.moveTo(def.x, def.y);
-                graphics.lineTo(adjDef.x, adjDef.y);
-                graphics.strokePath();
-            }
-        }
+        const btn = this.gameIdWidget.getChildByID('gid-copy') as HTMLButtonElement;
+        btn?.addEventListener('click', () => {
+            navigator.clipboard.writeText(gameId).then(() => {
+                btn.textContent = '✓ COPIED!';
+                btn.style.color = '#44cc77';
+                btn.style.borderColor = '#44cc77';
+                setTimeout(() => {
+                    btn.textContent = '📋 COPY';
+                    btn.style.color = '#4a9eff';
+                    btn.style.borderColor = '#4a9eff';
+                }, 1500);
+            });
+        });
     }
+
 
     private renderState(state: GameState) {
-        for (const [id, sprite] of this.sprites) {
-            const territory = state.territories[id];
-            if (!territory) continue;
-
-            const owner = state.players.find(p => p.id === territory.owner);
-            sprite.updateState(territory.owner, territory.troops, owner?.color);
-
-            sprite.setSelected(this.selectedTerritoryId === id);
-            sprite.setHighlighted(false);
+        const colorMap: Record<string, string> = {};
+        for (const player of state.players) {
+            colorMap[player.id] = PLAYER_COLORS_CSS[player.color] ?? '#3a3a5c';
         }
+
+        this.iranMap?.updateState(state, colorMap);
+        this.iranMap?.setSelected(this.selectedTerritoryId);
 
         if (this.selectedTerritoryId) {
             this.highlightValidTargets(this.selectedTerritoryId, state);
+        } else {
+            this.iranMap?.setHighlighted([]);
         }
 
         this.hud.update(state, store.playerId);
@@ -119,11 +137,7 @@ export class GameScene extends Phaser.Scene {
     private highlightValidTargets(fromId: string, state: GameState) {
         const def = store.mapDefs.find(d => d.id === fromId);
         if (!def) return;
-
-        for (const adjId of def.adjacent) {
-            const sprite = this.sprites.get(adjId);
-            if (sprite) sprite.setHighlighted(true);
-        }
+        this.iranMap?.setHighlighted(def.adjacent);
     }
 
     private onTerritoryClicked(id: string) {
@@ -389,9 +403,18 @@ export class GameScene extends Phaser.Scene {
     }
 
     shutdown() {
+        this.stopPolling();
+        this.removeTroopInput();
         if (this.endTurnButton && this.endTurnButton.parentNode) {
             this.endTurnButton.parentNode.removeChild(this.endTurnButton);
             this.endTurnButton = null;
         }
+        if (this.gameIdWidget) {
+            this.gameIdWidget.destroy();
+            this.gameIdWidget = null;
+        }
+        this.iranMap?.destroy();
+        this.iranMap = null;
+
     }
 }

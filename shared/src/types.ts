@@ -48,6 +48,7 @@ export interface TerritoryDef {
     x: number;
     y: number;
     adjacent: string[];
+    svgPath?: string;
 }
 
 export interface AttackOrder {

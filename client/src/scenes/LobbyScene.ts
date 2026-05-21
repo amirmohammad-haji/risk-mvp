@@ -191,8 +191,7 @@ export class LobbyScene extends Phaser.Scene {
         store.gameState = data.gameState;
         store.lastVersion = data.gameState.version;
 
-        this.setStatus(`Game created! ID: ${data.gameId}`, '#44ff88');
-        this.time.delayedCall(3000, () => {
+        this.time.delayedCall(0, () => {
           this.removeUI();
           this.scene.start('GameScene');
         });
